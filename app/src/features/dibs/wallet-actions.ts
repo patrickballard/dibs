@@ -56,7 +56,8 @@ export async function signInToDibs(account: Account | undefined, signIn: (p: Sig
 export function friendly(e: unknown): string {
   const msg = String((e as any)?.message ?? e)
   if (/declin|reject|cancel/i.test(msg)) return 'You cancelled in your wallet. Nothing was signed.'
-  if (/UnknownHost|Network request failed|fetch failed|timeout|ENOTFOUND/i.test(msg)) return 'Can’t reach Solana devnet right now. Check your connection and try again.'
+  if (/UnknownHost|Network request failed|fetch failed|ENOTFOUND/i.test(msg)) return 'Can’t reach Solana devnet right now. Check your connection and try again.'
+  if (/timed? ?out/i.test(msg)) return 'Your wallet didn’t respond in time. Open it and try again.'
   if (/insufficient|no record of a prior credit|debit an account/i.test(msg)) return 'The Dibs fee account is out of devnet SOL. Try again later.'
   return msg
 }

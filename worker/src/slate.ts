@@ -86,7 +86,19 @@ export function parseCandidates(pages: any[]): Candidate[] {
       });
     }
   }
-  return out;
+  return onePerTicker(out);
+}
+
+/** Copycat launches reuse a popular ticker. A slate with three "UBF"s reads as broken, so keep only the
+ * deepest pool for each ticker: the original nearly always has far more liquidity than its clones. */
+export function onePerTicker(list: Candidate[]): Candidate[] {
+  const best = new Map<string, Candidate>();
+  for (const c of list) {
+    const k = c.symbol.toUpperCase();
+    const cur = best.get(k);
+    if (!cur || c.liquidityUsd > cur.liquidityUsd) best.set(k, c);
+  }
+  return list.filter((c) => best.get(c.symbol.toUpperCase()) === c);
 }
 
 /** Tokenised stocks (xStocks, Backpack, Ondo), wrapped or bridged majors and commodities trade on

@@ -8,8 +8,10 @@ Built for the Solana Seeker (Android) with Expo, Mobile Wallet Adapter and CoinG
   <img src="docs/screens/09-friend-draft.png" width="200" alt="Draft room: you're on the clock, with scouting rows for each coin">
   <img src="docs/screens/05-race-midway.png" width="200" alt="Replay race halfway through, the bot leading">
   <img src="docs/screens/06-result.png" width="200" alt="Result screen: you win 20.1 to minus 31.1">
-  <img src="docs/screens/07-receipt.png" width="200" alt="Receipt with start and end prices per coin and a Solana Explorer link">
+  <img src="docs/screens/12-widget-lock.png" width="200" alt="Home screen with the Dibs widget saying lock your lineup, versus GKJ">
 </p>
+
+**[Download the APK](https://github.com/patrickballard/dibs/releases/latest)** (Android, arm64). It talks to the live API and Solana devnet; install a Mobile Wallet Adapter wallet first (on an emulator: `npx solana-mobile@latest device install fakewallet`).
 
 ## How a match works
 
@@ -43,11 +45,6 @@ The app shows "Price data by CoinGecko" and "On-chain data provided by GeckoTerm
 - **Signed lineup locks on devnet.** The server builds a memo transaction (`dibs:v1:<match>:<sha256 of both lineups>`) with its own devnet account as fee payer and signs it first. The player's wallet co-signs with `signTransactions`, and the app sends it to devnet. The server then checks offline that the message matches what it built byte for byte and that both signatures are valid, so a lineup can't be swapped after the fact.
 - **Home-screen widget and push notifications** (Android): the widget shows your most urgent match (your turn, your lock, or the latest result), and friend matches send "you're on the clock" and "full time" notifications.
 
-<p>
-  <img src="docs/screens/12-widget-lock.png" width="200" alt="Home screen with the Dibs widget saying lock your lineup, versus GKJ">
-  <img src="docs/screens/14-widget-result.png" width="300" alt="Dibs widget showing a final score: you +8.8, GKJ −28.5">
-</p>
-
 ## Run it yourself
 
 **API** (Cloudflare Worker + D1):
@@ -80,6 +77,7 @@ Mobile Wallet Adapter needs a development build, not Expo Go. On an emulator, in
 - Everything onchain is on **devnet**. There is no money in Dibs: no entry fees, no prizes, no tokens.
 - Bots are always labelled as bots. In testing, the friend in a friend challenge was a script with a test wallet (`worker/scripts/friend-bot.ts`), not a real person.
 - Tested on an Android emulator with the Fake Wallet, not yet on a physical Seeker.
+- Privacy policy: [dibs-api.widgetworks.workers.dev/privacy](https://dibs-api.widgetworks.workers.dev/privacy).
 
 ## Licence
 

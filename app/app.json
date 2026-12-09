@@ -12,7 +12,8 @@
       ],
       "package": "com.playdibs.app",
       "predictiveBackGestureEnabled": true,
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "versionCode": 1
     },
     "experiments": {
       "reactCompiler": true,
@@ -81,6 +82,7 @@
     "web": {
       "favicon": "./assets/images/favicon.png",
       "output": "static"
-    }
+    },
+    "version": "1.0.0"
   }
 }

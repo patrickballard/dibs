@@ -71,6 +71,7 @@ export function MatchWidget({ match, signedIn }: { match: WidgetMatch | null; si
       ) : (
         <TextWidget text={s.label} style={{ fontFamily: DISPLAY, fontSize: 36, color: s.color }} maxLines={1} truncate="END" />
       )}
+      {scored ? <TextWidget text="Price data by CoinGecko" style={{ fontSize: 10, color: DIM }} /> : null}
       <TextWidget text={scored ? `${match!.outcome === 'win' ? 'You win' : match!.outcome === 'loss' ? `${match!.opponentName} wins` : 'Draw'}. ${s.line}` : s.line} style={{ fontSize: 13, color: scored ? DIM : TEXT }} maxLines={1} truncate="END" />
     </FlexWidget>
   )

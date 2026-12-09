@@ -2,7 +2,7 @@
 import { createMMKV } from 'react-native-mmkv'
 
 // In development the emulator reaches the local Worker through `adb reverse tcp:8787 tcp:8787`.
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787'
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '')
 
 const storage = createMMKV({ id: 'dibs' })
 const TOKEN_KEY = 'session'

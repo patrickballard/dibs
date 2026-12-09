@@ -552,6 +552,25 @@ app.get('/leaderboard', async (c) => {
 });
 
 // The link people actually share. Messaging apps don't make dibs:// tappable, so this page does it.
+const PRIVACY = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dibs privacy policy</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#F2F4F7;background:#0D0F13}h1,h2{line-height:1.2}a{color:#FFB040}</style></head><body>
+<h1>Dibs privacy policy</h1><p>Last updated 9 December 2026.</p>
+<p>Dibs is a free fantasy draft game. There are no accounts, entry fees, prizes or payments, and no ads or analytics.</p>
+<h2>What Dibs stores</h2><ul>
+<li><b>Your wallet address</b>, after you sign in with your wallet. It identifies you and appears on leaderboards in shortened form.</li>
+<li><b>Your matches</b>: your picks, your opponent, scores, and the signatures of your lineup-lock transactions.</li>
+<li><b>A push notification token</b>, only if you allow notifications. It is used to tell you about your friend matches and is deleted when Firebase reports it no longer works.</li></ul>
+<h2>What is public</h2><p>Lineup locks are Solana devnet transactions. Their memo holds a fingerprint of both lineups and your wallet address is a signer, so anyone can see them on a block explorer.</p>
+<h2>Who else handles data</h2><ul>
+<li><b>Cloudflare</b> hosts the Dibs server and database.</li>
+<li><b>Google Firebase Cloud Messaging</b> delivers notifications, using your push token.</li>
+<li><b>CoinGecko</b> supplies market data. Dibs calls it from the server and sends it nothing about you.</li>
+<li><b>Your wallet app</b> handles your keys. Dibs never sees them.</li></ul>
+<h2>Your choices</h2><p>You can turn off notifications in Android settings at any time. To have your data removed, open an issue on the <a href="https://github.com/patrickballard/dibs">Dibs GitHub repository</a> with your wallet address.</p>
+</body></html>`;
+
+app.get('/privacy', (c) => c.html(PRIVACY));
+
 app.get('/j/:id', async (c) => {
   const m = await loadMatch(c.env.DB, c.req.param('id'));
   const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
