@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Share, View } from 'react-native'
 
-import { api, type Match, type PickResult } from '../api'
+import { api, API_URL, type Match, type PickResult } from '../api'
 import { C, short, signed } from '../theme'
 import { AttributionLine, Body, Button, Display, ErrorNote, Floodlit, Glow, Mono, RollingScore } from '../ui'
 
@@ -164,7 +164,7 @@ export function MatchScreen({ id, race }: { id: string; race: boolean }) {
                 label="Share result"
                 onPress={() =>
                   Share.share({
-                    message: `${headline} ${signed(r.youTotal)} to ${signed(r.botTotal)} on Dibs. My five: ${r.you.map((p) => p.symbol).join(', ')}. Lineup locked onchain: ${m.lock?.explorer ?? ''}`,
+                    message: `${headline} ${signed(r.youTotal)} to ${signed(r.botTotal)} on Dibs. My five: ${r.you.map((p) => p.symbol).join(', ')}. Think you can pick better? ${API_URL}/r/${m.id}${m.friend && !m.host ? '?s=g' : ''}`,
                   })
                 }
               />

@@ -607,6 +607,47 @@ main{max-width:420px}h1{font-style:italic;font-weight:900;font-size:40px;line-he
 <body><main>${body}</main></body></html>`);
 });
 
+// A shared result: a page that unfurls with the score in X, Telegram or iMessage and sends people to the app.
+// ?s=g shows the guest's side of a friend match.
+app.get('/r/:id', async (c) => {
+  const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const m = await loadMatch(c.env.DB, c.req.param('id'));
+  const base = new URL(c.req.url).origin;
+  if (!m || m.status !== 'settled' || !m.result) return c.html('<!doctype html><title>Dibs</title><body style="background:#0D0F13;color:#F2F4F7;font:17px system-ui;padding:40px">This match hasn’t finished yet.</body>', 404);
+  const guest = isFriendMatch(m) && c.req.query('s') === 'g';
+  const r = guest ? flipResult(JSON.parse(m.result)) : JSON.parse(m.result);
+  const names = await handles(c.env.DB, [m.address, m.friend].filter(Boolean));
+  const me = (guest ? names.get(m.friend) : names.get(m.address)) ?? 'A Dibs player';
+  const them = isFriendMatch(m) ? ((guest ? names.get(m.address) : names.get(m.friend)) ?? 'a friend') : `${BOTS.find((b) => b.id === m.opponent)?.name ?? 'a bot'} (bot)`;
+  const sig = guest ? m.friend_lock_sig : m.lock_sig;
+  const pts = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? `−${Math.abs(n).toFixed(1)}` : '0.0');
+  const verdict = r.outcome === 'win' ? `${me} wins` : r.outcome === 'loss' ? `${them} wins` : 'Draw';
+  const title = `${verdict}: ${pts(r.youTotal)} to ${pts(r.botTotal)} on Dibs`;
+  const desc = `${me} drafted ${r.you.map((p: any) => p.symbol).join(', ')} against ${them}. Real CoinGecko prices decided it. Lineups locked on Solana.`;
+  const rows = (side: any[]) => side.map((p: any) => `<li><b>${esc(p.symbol)}</b><span class="${p.points >= 0 ? 'up' : 'dn'}">${pts(p.points)}</span></li>`).join('');
+  const apk = c.env.APK_URL ? esc(c.env.APK_URL) : '';
+  return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title>
+<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:image" content="${base}/icon.png"><meta property="og:type" content="website">
+<meta name="twitter:card" content="summary"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${base}/icon.png">
+<style>body{margin:0;background:#0D0F13;color:#F2F4F7;font:16px/1.45 system-ui,sans-serif;padding:28px 20px}main{max-width:440px;margin:0 auto}
+.brand{color:#FFB040;font-weight:900;font-style:italic;font-size:28px;letter-spacing:-.5px}h1{font-weight:900;font-style:italic;text-transform:uppercase;font-size:44px;line-height:1;margin:18px 0 6px}
+.score{display:flex;justify-content:space-between;font-weight:900;font-style:italic;font-size:48px;margin:18px 0}.you{color:#FFB040}.them{color:#6FD3FF}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}.cols h2{font-size:13px;color:#9AA3B2;font-weight:600;margin:0 0 6px;text-transform:uppercase;letter-spacing:.5px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #222833}.up{color:#4ADE9A}.dn{color:#FF7A6B}
+.btn{display:block;text-align:center;background:#FFB040;color:#0D0F13;font-weight:800;padding:16px;border-radius:14px;text-decoration:none;margin-top:28px}
+p,.small{color:#9AA3B2}.small{font-size:13px}a{color:#FFB040}</style></head><body><main>
+<div class="brand">DIBS</div><h1>${esc(verdict)}</h1><p>${esc(me)} vs ${esc(them)}</p>
+<div class="score"><span class="you">${pts(r.youTotal)}</span><span class="them">${pts(r.botTotal)}</span></div>
+<div class="cols"><div><h2>${esc(me)}</h2><ul>${rows(r.you)}</ul></div><div><h2>${esc(them)}</h2><ul>${rows(r.bot)}</ul></div></div>
+<a class="btn" href="dibs://">Call dibs on today’s slate</a>
+${apk ? `<p style="text-align:center"><a href="${apk}">Get Dibs for Android</a></p>` : ''}
+<p class="small">Points per coin = 100 × ln(end ÷ start), capped at ±70, from CoinGecko one-minute candles. ${sig ? `Lineup <a href="${esc(explorerUrl(sig))}">locked on Solana devnet</a>.` : ''} No money involved.</p>
+<p class="small">Price data by CoinGecko. On-chain data provided by GeckoTerminal.</p>
+</main></body></html>`);
+});
+
 // ---------- scheduled work ----------
 
 async function buildSlateStep(env: Env): Promise<string> {

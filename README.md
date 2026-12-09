@@ -1,8 +1,10 @@
 # Dibs
 
-**Fantasy draft for long-tail Solana memecoins.** Call dibs on five coins from today's slate, lock your lineup with your wallet, then watch the real prices decide it.
+**Every group chat has a memecoin expert. Dibs makes them prove it.**
 
-Built for the Solana Seeker (Android) with Expo, Mobile Wallet Adapter and CoinGecko's onchain API.
+Dibs is a fantasy draft for long-tail Solana memecoins, built to be played with friends. Send a challenge link, take turns calling dibs on five coins from today's slate (once a coin is claimed, it's theirs), lock both lineups onchain with your wallets, then watch the real prices settle it in a 45-second race. The result is a link that unfurls in any chat, with a receipt for every point.
+
+No money, no betting, no tokens: just picks, receipts and bragging rights. Built for the Solana Seeker (Android) with Expo, Mobile Wallet Adapter and CoinGecko's onchain API.
 
 <p>
   <img src="docs/screens/09-friend-draft.png" width="200" alt="Draft room: you're on the clock, with scouting rows for each coin">
@@ -22,7 +24,13 @@ Built for the Solana Seeker (Android) with Expo, Mobile Wallet Adapter and CoinG
 
 **Scoring:** each coin scores `100 × ln(end ÷ start)`, capped at ±70. Start and end prices are each the median of 15 one-minute closes from the coin's main pool, so a single wick can't decide a match. Highest total wins; ties go to the best single pick, then fewer losing picks.
 
-**Opponents:** three clearly labelled bots (Momentum Mo chases the week's biggest mover, Whale Wendy trusts deep liquidity, Dart Dan throws darts), or a friend via an invite link. In a friend challenge you take turns picking, each of you signs your own lock, and the match plays the moment both lineups are locked.
+**Opponents:** a friend via an invite link, or one of three clearly labelled bots for when nobody's around (Momentum Mo chases the week's biggest mover, Whale Wendy trusts deep liquidity, Dart Dan throws darts). In a friend challenge you take turns picking, each of you signs your own lock, and the match plays the moment both lineups are locked.
+
+**The social loop:**
+- **Challenge links** (`/j/<match>`) open the app straight into the draft, with an install link for anyone who doesn't have it yet.
+- **Push notifications** when it's your pick, when your friend locks, and at full time.
+- **Shareable results** (`/r/<match>`): "Share result" sends a link that unfurls in X, Telegram or iMessage with the score and both lineups, and ends with "Call dibs on today's slate".
+- **A home-screen widget** that shows whose turn it is or the latest score, so the rivalry stays on your phone.
 
 ## How the CoinGecko API is used
 
