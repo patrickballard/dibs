@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+!.env.example
+**/.dev.vars
+# build
+node_modules/
+app/android/
+app/ios/
+*.apk
+*.aab
+*.keystore
+*.jks
+.wrangler/
+dist/
+# local tooling and OS files
+app/.claude/
+app/.agents/
+app/skills-lock.json
+.DS_Store
+.expo/

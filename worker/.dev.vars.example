@@ -1,0 +1,6 @@
+# CoinGecko Pro or Demo API key: https://www.coingecko.com/en/api
+COINGECKO_API_KEY=
+# Any long random string; signs player sessions
+SESSION_SECRET=
+# Base64 of a 64-byte devnet keypair that pays lock fees. Fund it at faucet.solana.com (devnet).
+SPONSOR_SECRET=

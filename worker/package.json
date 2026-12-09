@@ -1,0 +1,23 @@
+{
+  "name": "dibs-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply dibs --local",
+    "db:remote": "wrangler d1 migrations apply dibs --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@solana-program/memo": "^0.16.0",
+    "@solana/kit": "^8.6.0",
+    "hono": "^5.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.172.1"
+  }
+}
