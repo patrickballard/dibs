@@ -1,13 +1,36 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 
 import { api, getSession, type Match, type Slate } from '../api'
+import { registerForPush } from '../push'
 import { C, short, signed } from '../theme'
+import { refreshWidget } from '../widget/task'
 import { AttributionLine, Body, Button, Display, ErrorNote, Floodlit } from '../ui'
 
-type MyMatch = { id: string; mode: string; slate_id: string; opponent: string; status: string; you_score: number | null; outcome: string | null; created_at: number }
+type MyMatch = {
+  id: string
+  mode: string
+  slate_id: string
+  opponent: string
+  opponent_name: string | null
+  status: string
+  your_turn: boolean
+  you_score: number | null
+  outcome: string | null
+  created_at: number
+}
+
+function matchLabel(m: MyMatch) {
+  if (m.status === 'waiting') return 'Invite sent'
+  if (m.status === 'drafting') return m.opponent === 'friend' ? (m.your_turn ? 'Your pick' : 'Their pick') : 'Finish draft'
+  if (m.status === 'lockable') return 'Lock lineup'
+  if (m.status === 'locked') return 'Waiting for them'
+  return 'Live'
+}
+
+const FRIEND = { id: 'friend', code: '1v1', name: 'A friend', style: 'Send a link. You draft in turns, then the same replay decides it.' }
 
 function windowLabel(start: number, end: number) {
   const f = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
@@ -16,17 +39,25 @@ function windowLabel(start: number, end: number) {
 
 export function Home() {
   const session = getSession()
+  const qc = useQueryClient()
   const slate = useQuery({ queryKey: ['slate'], queryFn: () => api<Slate>('/slate/today', { auth: false }) })
-  const mine = useQuery({ queryKey: ['mine'], queryFn: () => api<{ matches: MyMatch[] }>('/me/matches') })
+  const mine = useQuery({ queryKey: ['mine'], queryFn: () => api<{ matches: MyMatch[] }>('/me/matches'), refetchInterval: 15_000 })
   const [opponent, setOpponent] = useState('mo')
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (mine.data) refreshWidget()
+  }, [mine.data])
+
   async function play() {
     setStarting(true)
     setError(null)
+    // Friend matches move at human speed, so this is when a notification is worth asking for.
+    if (opponent === 'friend') await registerForPush({ ask: true })
     try {
       const m = await api<Match>('/matches', { body: { mode: 'replay', opponent } })
+      qc.invalidateQueries({ queryKey: ['mine'] })
       router.push(`/draft/${m.id}`)
     } catch (e: any) {
       setError(e.message)
@@ -74,7 +105,7 @@ export function Home() {
               <Body size={13} color={C.faint}>
                 Pick your opponent
               </Body>
-              {s.bots.map((b) => (
+              {[...s.bots, FRIEND].map((b) => (
                 <Pressable
                   key={b.id}
                   accessibilityRole="radio"
@@ -83,11 +114,11 @@ export function Home() {
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: opponent === b.id ? C.opp : C.line, backgroundColor: opponent === b.id ? 'rgba(111,211,255,0.06)' : 'transparent' }}
                 >
                   <Display size={22} color={C.opp} style={{ width: 44 }}>
-                    {b.code}
+                    {b.id === 'friend' ? '1v1' : b.code}
                   </Display>
                   <View style={{ flex: 1 }}>
                     <Body size={15} weight="bold">
-                      {b.name} <Body size={12} color={C.faint}>bot</Body>
+                      {b.name} {b.id === 'friend' ? null : <Body size={12} color={C.faint}>bot</Body>}
                     </Body>
                     <Body size={13} color={C.dim}>
                       {b.style}
@@ -98,7 +129,7 @@ export function Home() {
             </View>
           ) : null}
           {error ? <ErrorNote message={error} /> : null}
-          <Button label="Start draft" onPress={play} busy={starting} disabled={!s} />
+          <Button label={opponent === 'friend' ? 'Create challenge link' : 'Start draft'} onPress={play} busy={starting} disabled={!s} />
           {s ? <AttributionLine attribution={s.attribution} /> : null}
         </View>
 
@@ -116,7 +147,7 @@ export function Home() {
               >
                 <View>
                   <Body size={15} weight="bold">
-                    vs {m.opponent === 'mo' ? 'Momentum Mo' : m.opponent === 'wendy' ? 'Whale Wendy' : 'Dart Dan'}
+                    vs {m.opponent_name ?? 'a friend'}
                   </Body>
                   <Body size={12} color={C.faint}>
                     Slate {m.slate_id}
@@ -129,8 +160,8 @@ export function Home() {
                     </Display>
                   </View>
                 ) : (
-                  <Body size={13} weight="bold" color={C.you}>
-                    {m.status === 'drafting' ? 'Finish draft' : m.status === 'lockable' ? 'Lock lineup' : 'Live'}
+                  <Body size={13} weight="bold" color={m.status === 'waiting' || m.status === 'locked' || (m.status === 'drafting' && m.opponent === 'friend' && !m.your_turn) ? C.dim : C.you}>
+                    {matchLabel(m)}
                   </Body>
                 )}
               </Pressable>

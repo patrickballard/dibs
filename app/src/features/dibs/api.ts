@@ -51,7 +51,10 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
 
 // ---- shapes returned by the API ----
 
-export type Bot = { id: string; name: string; code: string; style: string }
+export type Bot = { id: string; name: string; code: string; style: string; human?: boolean }
+
+/** The link a friend opens to accept a challenge. It works in any messaging app. */
+export const inviteUrl = (matchId: string) => `${API_URL}/j/${matchId}`
 
 export type Card = {
   address: string
@@ -110,10 +113,14 @@ export type Match = {
   id: string
   mode: 'replay' | 'sprint' | 'live'
   slateId: string
-  status: 'drafting' | 'lockable' | 'live' | 'settled'
+  // waiting: friend hasn't accepted. locked: you locked, your friend hasn't yet.
+  status: 'waiting' | 'drafting' | 'lockable' | 'locked' | 'live' | 'settled'
   first: 'you' | 'bot'
   turn: 'you' | 'bot' | null
   opponent: Bot
+  friend: boolean
+  host: boolean
+  opponentLocked: boolean
   youPicks: string[]
   botPicks: string[]
   cards: Card[]

@@ -4,3 +4,5 @@ COINGECKO_API_KEY=
 SESSION_SECRET=
 # Base64 of a 64-byte devnet keypair that pays lock fees. Fund it at faucet.solana.com (devnet).
 SPONSOR_SECRET=
+# Firebase service account JSON (one line, in single quotes) for push notifications. Optional.
+FCM_SERVICE_ACCOUNT=

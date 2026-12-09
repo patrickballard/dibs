@@ -7,12 +7,15 @@ import { issueSession, newNonce, readSession, verifySiws, NONCE_TTL_SECONDS } fr
 import { decide, medianCloseAt, racePath, scorePick, type PickResult } from './scoring.ts';
 import { CANDIDATES, DISCOVERY_PAGES, FLOORS, SLATE_SIZE, cardFromInfo, fillHistory, parseCandidates, passesFloors, replayWindow, slateId, type Candidate, type Card } from './slate.ts';
 import { buildLockTx, explorerUrl, memoText, verifyLockTx } from './solana.ts';
+import { sendPush } from './push.ts';
 
 export interface Env {
   DB: D1Database;
   COINGECKO_API_KEY: string;
   SESSION_SECRET: string;
   SPONSOR_SECRET: string; // base64 of the 64-byte devnet fee-payer keypair
+  FCM_SERVICE_ACCOUNT?: string; // Firebase service account JSON; push is off without it
+  APK_URL?: string; // where invite pages send people who don't have the app yet
 }
 
 type Vars = { address: string };
@@ -91,6 +94,9 @@ async function currentSlate(db: D1Database) {
 }
 
 // ---------- matches ----------
+// A match has two seats. The host (`address`) is always stored as 'you'. The other seat is a bot,
+// or in a friend challenge a second wallet (`friend`) whose picks live in bot_picks. Every view is
+// returned from the viewer's own side, so the app never has to know which seat it holds.
 
 function seededFirst(id: string): Side {
   let h = 0;
@@ -98,119 +104,244 @@ function seededFirst(id: string): Side {
   return h & 1 ? 'you' : 'bot';
 }
 
-async function matchView(env: Env, m: any) {
+type Seat = 'host' | 'guest';
+const isFriendMatch = (m: any) => m.opponent === 'friend';
+const sideOf = (seat: Seat): Side => (seat === 'host' ? 'you' : 'bot');
+const flipSide = (s: Side): Side => (s === 'you' ? 'bot' : 'you');
+const flipOutcome = (o: string | null) => (o === 'win' ? 'loss' : o === 'loss' ? 'win' : o);
+
+function seatOf(m: any, address: string): Seat | null {
+  if (m.address === address) return 'host';
+  if (isFriendMatch(m) && m.friend && m.friend === address) return 'guest';
+  return null;
+}
+
+async function handles(db: D1Database, addresses: (string | null | undefined)[]) {
+  const list = [...new Set(addresses.filter(Boolean) as string[])];
+  if (!list.length) return new Map<string, string>();
+  const rows = await db
+    .prepare(`SELECT address, handle FROM users WHERE address IN (${list.map(() => '?').join(',')})`)
+    .bind(...list)
+    .all<{ address: string; handle: string }>();
+  return new Map(rows.results.map((r) => [r.address, r.handle]));
+}
+
+function friendProfile(handle: string | undefined) {
+  return handle
+    ? { id: 'friend', name: handle, code: handle.slice(0, 3).toUpperCase(), style: 'A real person, not a bot.', human: true }
+    : { id: 'friend', name: 'Your friend', code: '???', style: 'Waiting for them to open your invite.', human: true };
+}
+
+function flipResult(r: any) {
+  return {
+    ...r,
+    you: r.bot,
+    bot: r.you,
+    youTotal: r.botTotal,
+    botTotal: r.youTotal,
+    outcome: flipOutcome(r.outcome),
+    race: r.race ? { you: r.race.bot, bot: r.race.you } : r.race,
+  };
+}
+
+async function matchView(env: Env, m: any, viewer: string) {
   const slate = await loadSlate(env.DB, m.slate_id);
   const cards: Card[] = JSON.parse(slate.cards);
-  const you: string[] = JSON.parse(m.you_picks);
-  const bot: string[] = JSON.parse(m.bot_picks);
+  const host: string[] = JSON.parse(m.you_picks);
+  const other: string[] = JSON.parse(m.bot_picks);
+  const flip = seatOf(m, viewer) === 'guest';
+  const friend = isFriendMatch(m);
+  const names = friend ? await handles(env.DB, [m.address, m.friend]) : new Map<string, string>();
+  const hostTurn = m.status === 'drafting' ? whoseTurn(m.first, host.length, other.length) : null;
+  const myLock = flip ? m.friend_lock_sig : m.lock_sig;
+  const theirLock = flip ? m.lock_sig : m.friend_lock_sig;
   const view: any = {
     id: m.id,
     mode: m.mode,
     slateId: m.slate_id,
-    status: m.status,
-    first: m.first,
-    turn: m.status === 'drafting' ? whoseTurn(m.first, you.length, bot.length) : null,
-    opponent: BOTS.find((b) => b.id === m.opponent),
-    youPicks: you,
-    botPicks: bot,
+    // 'locked' means: you have locked, your friend hasn't yet.
+    status: m.status === 'lockable' && myLock ? 'locked' : m.status,
+    first: flip ? flipSide(m.first) : m.first,
+    turn: hostTurn ? (flip ? flipSide(hostTurn) : hostTurn) : null,
+    opponent: friend ? friendProfile(names.get(flip ? m.address : m.friend)) : BOTS.find((b) => b.id === m.opponent),
+    friend,
+    host: !flip,
+    opponentLocked: friend ? !!theirLock : true,
+    youPicks: flip ? other : host,
+    botPicks: flip ? host : other,
     cards: cards.map(publicCard),
-    lock: m.lock_sig ? { signature: m.lock_sig, explorer: explorerUrl(m.lock_sig), lineupHash: m.lineup_hash, lockedAt: m.locked_at } : null,
+    lock: myLock ? { signature: myLock, explorer: explorerUrl(myLock), lineupHash: m.lineup_hash, lockedAt: flip ? m.friend_locked_at : m.locked_at } : null,
     window: m.window_start ? { start: m.window_start, end: m.window_end } : null,
-    result: m.result ? JSON.parse(m.result) : null,
+    result: m.result ? (flip ? flipResult(JSON.parse(m.result)) : JSON.parse(m.result)) : null,
     attribution: ATTRIBUTION,
   };
   if (m.status === 'live') view.live = await liveScores(env, m);
   return view;
 }
 
+/** Runs work after the response when the runtime allows it (Workers), otherwise in the background. */
+function later(c: any, work: Promise<unknown>) {
+  const safe = work.catch((e) => console.error('background', e));
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    /* no execution context outside Workers */
+  }
+}
+
+async function notify(env: Env, address: string | null, title: string, body: string, matchId: string) {
+  if (!address) return;
+  const user = await env.DB.prepare('SELECT push_token FROM users WHERE address = ?').bind(address).first<{ push_token: string | null }>();
+  const res = await sendPush(env.FCM_SERVICE_ACCOUNT, user?.push_token, { title, body, data: { matchId, url: `dibs://draft/${matchId}` } });
+  if (res === 'unregistered') await env.DB.prepare('UPDATE users SET push_token = NULL WHERE address = ?').bind(address).run();
+}
+
+const loadMatch = (db: D1Database, id: string) => db.prepare('SELECT * FROM matches WHERE id = ?').bind(id).first<any>();
+
 app.post('/matches', authed, async (c) => {
   const { mode = 'replay', opponent = 'dan' } = await c.req.json<{ mode?: string; opponent?: string }>().catch(() => ({}) as any);
   if (!['replay', 'sprint', 'live'].includes(mode)) return c.json({ error: 'Unknown match type.' }, 400);
-  if (!BOTS.some((b) => b.id === opponent)) return c.json({ error: 'Unknown opponent.' }, 400);
+  const friend = opponent === 'friend';
+  if (!friend && !BOTS.some((b) => b.id === opponent)) return c.json({ error: 'Unknown opponent.' }, 400);
+  if (friend && mode !== 'replay') return c.json({ error: 'Friend challenges are replay matches for now.' }, 400);
   const slate = await currentSlate(c.env.DB);
   if (!slate) return c.json({ error: 'Today’s slate is still being scouted. Try again in a minute.' }, 503);
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   const first = seededFirst(id);
   const cards: Card[] = JSON.parse(slate.cards);
-  const bot = runBot(opponent, first, cards, [], [], id);
+  const bot = friend ? [] : runBot(opponent, first, cards, [], [], id);
   await c.env.DB.prepare(
     'INSERT INTO matches (id, mode, slate_id, address, opponent, first, created_at, status, you_picks, bot_picks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, mode, slate.id, c.get('address'), opponent, first, now(), 'drafting', '[]', JSON.stringify(bot))
+    .bind(id, mode, slate.id, c.get('address'), opponent, first, now(), friend ? 'waiting' : 'drafting', '[]', JSON.stringify(bot))
     .run();
-  const m = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(id).first();
-  return c.json(await matchView(c.env, m));
+  return c.json(await matchView(c.env, await loadMatch(c.env.DB, id), c.get('address')));
 });
 
-async function ownMatch(c: any) {
-  const m = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(c.req.param('id')).first();
+async function seatedMatch(c: any): Promise<{ m?: any; seat?: Seat; error?: Response }> {
+  const m = await loadMatch(c.env.DB, c.req.param('id'));
   if (!m) return { error: c.json({ error: 'Match not found.' }, 404) };
-  if (m.address !== c.get('address')) return { error: c.json({ error: 'That match belongs to another wallet.' }, 403) };
-  return { m };
+  const seat = seatOf(m, c.get('address'));
+  if (!seat) return { error: c.json({ error: 'That match belongs to another wallet.' }, 403) };
+  return { m, seat };
 }
 
 app.get('/matches/:id', authed, async (c) => {
-  const { m, error } = await ownMatch(c);
+  const { m, error } = await seatedMatch(c);
   if (error) return error;
-  return c.json(await matchView(c.env, m));
+  return c.json(await matchView(c.env, m, c.get('address')));
+});
+
+// Public preview of an invite, shown before the friend signs in.
+app.get('/invites/:id', async (c) => {
+  const m = await loadMatch(c.env.DB, c.req.param('id'));
+  if (!m || !isFriendMatch(m)) return c.json({ error: 'This invite link doesn’t exist.' }, 404);
+  const names = await handles(c.env.DB, [m.address]);
+  return c.json({ id: m.id, host: names.get(m.address) ?? 'A friend', open: m.status === 'waiting', slateId: m.slate_id });
+});
+
+app.post('/matches/:id/join', authed, async (c) => {
+  const me = c.get('address');
+  const m = await loadMatch(c.env.DB, c.req.param('id'));
+  if (!m || !isFriendMatch(m)) return c.json({ error: 'This invite link doesn’t exist.' }, 404);
+  if (m.address === me) return c.json({ error: 'This is your own challenge. Send the link to a friend.' }, 400);
+  if (m.friend === me) return c.json(await matchView(c.env, m, me));
+  const joined = await c.env.DB.prepare("UPDATE matches SET friend = ?, status = 'drafting' WHERE id = ? AND status = 'waiting' AND friend IS NULL RETURNING *")
+    .bind(me, m.id)
+    .first<any>();
+  if (!joined) return c.json({ error: 'Someone else already accepted this challenge.' }, 409);
+  const names = await handles(c.env.DB, [me]);
+  const hostFirst = joined.first === 'you';
+  later(c, notify(c.env, joined.address, 'Challenge accepted', `${names.get(me)} is in. ${hostFirst ? 'You’re on the clock.' : 'They pick first.'}`, joined.id));
+  return c.json(await matchView(c.env, joined, me));
 });
 
 app.post('/matches/:id/pick', authed, async (c) => {
-  const { m, error } = await ownMatch(c);
+  const { m, seat, error } = await seatedMatch(c);
   if (error) return error;
+  if (m.status === 'waiting') return c.json({ error: 'Your friend hasn’t accepted yet.' }, 409);
   if (m.status !== 'drafting') return c.json({ error: 'The draft is already over.' }, 409);
   const { address } = await c.req.json<{ address: string }>();
   const slate = await loadSlate(c.env.DB, m.slate_id);
   const cards: Card[] = JSON.parse(slate.cards);
   const you: string[] = JSON.parse(m.you_picks);
   let bot: string[] = JSON.parse(m.bot_picks);
-  const problem = validateYourPick(m.first, cards, you, bot, address);
+  const side = sideOf(seat!);
+  const problem = validateYourPick(m.first, cards, you, bot, address, side);
   if (problem) return c.json({ error: problem }, 409);
-  you.push(address);
-  bot = runBot(m.opponent, m.first, cards, you, bot, m.id);
-  const done = whoseTurn(m.first, you.length, bot.length) === null;
-  await c.env.DB.prepare('UPDATE matches SET you_picks = ?, bot_picks = ?, status = ? WHERE id = ?')
-    .bind(JSON.stringify(you), JSON.stringify(bot), done ? 'lockable' : 'drafting', m.id)
-    .run();
-  return c.json(await matchView(c.env, { ...m, you_picks: JSON.stringify(you), bot_picks: JSON.stringify(bot), status: done ? 'lockable' : 'drafting' }));
+  (side === 'you' ? you : bot).push(address);
+  const friend = isFriendMatch(m);
+  if (!friend) bot = runBot(m.opponent, m.first, cards, you, bot, m.id);
+  const next = whoseTurn(m.first, you.length, bot.length);
+  const status = next === null ? 'lockable' : 'drafting';
+  // The pick-count guard stops two quick taps from both landing.
+  const saved = await c.env.DB.prepare('UPDATE matches SET you_picks = ?, bot_picks = ?, status = ? WHERE id = ? AND you_picks = ? AND bot_picks = ? RETURNING *')
+    .bind(JSON.stringify(you), JSON.stringify(bot), status, m.id, m.you_picks, m.bot_picks)
+    .first<any>();
+  if (!saved) return c.json({ error: 'The draft moved on. Pull to refresh.' }, 409);
+  if (friend && (next === null || next !== side)) {
+    const other = seat === 'host' ? m.friend : m.address;
+    const names = await handles(c.env.DB, [c.get('address')]);
+    const symbol = cards.find((x) => x.address === address)?.symbol ?? 'a coin';
+    later(
+      c,
+      next === null
+        ? notify(c.env, other, 'Draft complete', `${names.get(c.get('address'))} took ${symbol}. Lock your lineup to start the match.`, m.id)
+        : notify(c.env, other, 'You’re on the clock', `${names.get(c.get('address'))} took ${symbol}. Your pick.`, m.id),
+    );
+  }
+  return c.json(await matchView(c.env, saved, c.get('address')));
 });
 
 app.post('/matches/:id/lock', authed, async (c) => {
-  const { m, error } = await ownMatch(c);
+  const { m, seat, error } = await seatedMatch(c);
   if (error) return error;
   if (m.status !== 'lockable') return c.json({ error: 'Finish the draft before locking your lineup.' }, 409);
+  if (seat === 'host' ? m.lock_sig : m.friend_lock_sig) return c.json({ error: 'Your lineup is already locked.' }, 409);
   const hash = await lineupHash(m.id, JSON.parse(m.you_picks), JSON.parse(m.bot_picks));
   const memo = memoText(m.id, hash);
   const { blockhash, lastValidBlockHeight } = await c.req.json<{ blockhash: string; lastValidBlockHeight: number }>();
   if (!blockhash || !lastValidBlockHeight) return c.json({ error: 'Missing a recent blockhash from devnet.' }, 400);
-  const built = await buildLockTx(c.env.SPONSOR_SECRET, m.address, memo, blockhash, lastValidBlockHeight);
+  const player = seat === 'host' ? m.address : m.friend;
+  const built = await buildLockTx(c.env.SPONSOR_SECRET, player, memo, blockhash, lastValidBlockHeight);
   await c.env.DB.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at')
-    .bind(`lock:${m.id}`, JSON.stringify({ messageB64: built.messageB64, hash, sponsor: built.sponsor }), now())
+    .bind(`lock:${m.id}:${seat}`, JSON.stringify({ messageB64: built.messageB64, hash, sponsor: built.sponsor }), now())
     .run();
   return c.json({ transaction: built.tx, memo, lineupHash: hash, network: 'devnet', feePaidBy: 'Dibs' });
 });
 
 app.post('/matches/:id/submit', authed, async (c) => {
-  const { m, error } = await ownMatch(c);
+  const { m, seat, error } = await seatedMatch(c);
   if (error) return error;
-  if (m.status !== 'lockable') return c.json({ error: 'This lineup is already locked.' }, 409);
+  if (m.status !== 'lockable' || (seat === 'host' ? m.lock_sig : m.friend_lock_sig)) return c.json({ error: 'This lineup is already locked.' }, 409);
   const { signedTransaction } = await c.req.json<{ signedTransaction: string }>();
-  const pending = await c.env.DB.prepare('SELECT v FROM kv WHERE k = ?').bind(`lock:${m.id}`).first<{ v: string }>();
+  const pending = await c.env.DB.prepare('SELECT v FROM kv WHERE k = ?').bind(`lock:${m.id}:${seat}`).first<{ v: string }>();
   if (!pending) return c.json({ error: 'Lock your lineup again: the request expired.' }, 409);
   const { messageB64, hash, sponsor } = JSON.parse(pending.v);
+  const player = seat === 'host' ? m.address : m.friend;
   let signature: string;
   try {
-    signature = await verifyLockTx(signedTransaction, messageB64, m.address, sponsor);
+    signature = await verifyLockTx(signedTransaction, messageB64, player, sponsor);
   } catch (e: any) {
     return c.json({ error: e.message }, 400);
   }
-  const lockedAt = now();
-  await c.env.DB.prepare('UPDATE matches SET lineup_hash = ?, lock_sig = ?, locked_at = ? WHERE id = ?').bind(hash, signature, lockedAt, m.id).run();
-  const locked = { ...m, lineup_hash: hash, lock_sig: signature, locked_at: lockedAt };
-  if (m.mode === 'replay') await settleReplay(c.env, locked);
-  else await startLive(c.env, locked);
-  const fresh = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(m.id).first();
-  return c.json(await matchView(c.env, fresh));
+  const [sigCol, atCol] = seat === 'host' ? ['lock_sig', 'locked_at'] : ['friend_lock_sig', 'friend_locked_at'];
+  await c.env.DB.prepare(`UPDATE matches SET lineup_hash = ?, ${sigCol} = ?, ${atCol} = ? WHERE id = ?`).bind(hash, signature, now(), m.id).run();
+  const locked = await loadMatch(c.env.DB, m.id);
+  if (!isFriendMatch(locked)) {
+    if (locked.mode === 'replay') await settleReplay(c.env, locked);
+    else await startLive(c.env, locked);
+  } else {
+    const other = seat === 'host' ? locked.friend : locked.address;
+    const names = await handles(c.env.DB, [player]);
+    if (locked.lock_sig && locked.friend_lock_sig) {
+      await settleReplay(c.env, locked);
+      later(c, notify(c.env, other, 'Full time', `Both lineups are locked. See who won against ${names.get(player)}.`, m.id));
+    } else {
+      later(c, notify(c.env, other, 'Lineup locked', `${names.get(player)} locked their lineup. Lock yours to start the match.`, m.id));
+    }
+  }
+  return c.json(await matchView(c.env, await loadMatch(c.env.DB, m.id), c.get('address')));
 });
 
 function picksFor(cards: Card[], addresses: string[], price: (card: Card) => { start: number; end: number; status?: 'ok' | 'stale' | 'out' }): PickResult[] {
@@ -246,8 +377,8 @@ async function settleReplay(env: Env, m: any) {
       .map((c) => ({ symbol: c.symbol, pool: c.pool, endpoint: `/onchain/networks/solana/pools/${c.pool}/ohlcv/minute` })),
     race: { you: race(JSON.parse(m.you_picks)), bot: race(JSON.parse(m.bot_picks)) },
   };
-  await env.DB.prepare("UPDATE matches SET status = 'settled', window_start = ?, window_end = ?, result = ?, you_score = ?, outcome = ? WHERE id = ?")
-    .bind(slate.window_start, slate.window_end, JSON.stringify(result), d.a, d.outcome, m.id)
+  await env.DB.prepare("UPDATE matches SET status = 'settled', window_start = ?, window_end = ?, result = ?, you_score = ?, friend_score = ?, outcome = ? WHERE id = ?")
+    .bind(slate.window_start, slate.window_end, JSON.stringify(result), d.a, isFriendMatch(m) ? d.b : null, d.outcome, m.id)
     .run();
 }
 
@@ -327,25 +458,116 @@ async function settleLive(env: Env, m: any) {
 }
 
 app.get('/me/matches', authed, async (c) => {
-  const rows = await c.env.DB.prepare('SELECT id, mode, slate_id, opponent, status, you_score, outcome, created_at FROM matches WHERE address = ? ORDER BY created_at DESC LIMIT 30')
-    .bind(c.get('address'))
-    .all();
-  return c.json({ matches: rows.results });
+  const me = c.get('address');
+  const rows = await c.env.DB.prepare(
+    `SELECT m.*, uh.handle AS host_handle, uf.handle AS friend_handle
+       FROM matches m
+       LEFT JOIN users uh ON uh.address = m.address
+       LEFT JOIN users uf ON uf.address = m.friend
+      WHERE m.address = ? OR m.friend = ?
+      ORDER BY m.created_at DESC LIMIT 30`,
+  )
+    .bind(me, me)
+    .all<any>();
+  const matches = rows.results.map((m) => {
+    const guest = m.address !== me;
+    const myLock = guest ? m.friend_lock_sig : m.lock_sig;
+    return {
+      id: m.id,
+      mode: m.mode,
+      slate_id: m.slate_id,
+      opponent: m.opponent,
+      opponent_name: isFriendMatch(m) ? (guest ? m.host_handle : (m.friend_handle ?? null)) : (BOTS.find((b) => b.id === m.opponent)?.name ?? m.opponent),
+      status: m.status === 'lockable' && myLock ? 'locked' : m.status,
+      your_turn: m.status === 'drafting' && whoseTurn(m.first, JSON.parse(m.you_picks).length, JSON.parse(m.bot_picks).length) === (guest ? 'bot' : 'you'),
+      you_score: guest ? m.friend_score : m.you_score,
+      outcome: guest ? flipOutcome(m.outcome) : m.outcome,
+      created_at: m.created_at,
+    };
+  });
+  return c.json({ matches });
+});
+
+// The one match the home-screen widget should show: anything waiting on you first, then the latest result.
+app.get('/me/widget', authed, async (c) => {
+  const me = c.get('address');
+  const rows = await c.env.DB.prepare(
+    `SELECT m.*, uh.handle AS host_handle, uf.handle AS friend_handle
+       FROM matches m
+       LEFT JOIN users uh ON uh.address = m.address
+       LEFT JOIN users uf ON uf.address = m.friend
+      WHERE (m.address = ? OR m.friend = ?) AND m.status != 'waiting'
+      ORDER BY m.created_at DESC LIMIT 20`,
+  )
+    .bind(me, me)
+    .all<any>();
+  const view = rows.results.map((m) => {
+    const guest = m.address !== me;
+    const friend = isFriendMatch(m);
+    const bot = BOTS.find((b) => b.id === m.opponent);
+    const name: string = friend ? ((guest ? m.host_handle : m.friend_handle) ?? 'Your friend') : (bot?.name ?? 'Bot');
+    const code: string = friend ? name.slice(0, 3).toUpperCase() : (bot?.code ?? 'BOT');
+    const myLock = guest ? m.friend_lock_sig : m.lock_sig;
+    const yourTurn = m.status === 'drafting' && whoseTurn(m.first, JSON.parse(m.you_picks).length, JSON.parse(m.bot_picks).length) === (guest ? 'bot' : 'you');
+    const r = m.result ? JSON.parse(m.result) : null;
+    const kind = yourTurn ? 'turn' : m.status === 'lockable' && !myLock ? 'lock' : m.status === 'drafting' || m.status === 'lockable' ? 'waiting' : m.status === 'settled' ? 'result' : 'live';
+    return {
+      kind,
+      matchId: m.id,
+      opponentName: name,
+      opponentCode: code,
+      you: r ? (guest ? r.botTotal : r.youTotal) : null,
+      them: r ? (guest ? r.youTotal : r.botTotal) : null,
+      outcome: r ? (guest ? flipOutcome(r.outcome) : r.outcome) : null,
+      at: m.created_at,
+    };
+  });
+  const rank: Record<string, number> = { turn: 0, lock: 1, waiting: 2, live: 3, result: 4 };
+  const pick = [...view].sort((a, b) => rank[a.kind] - rank[b.kind] || b.at - a.at)[0] ?? null;
+  return c.json({ match: pick });
+});
+
+app.post('/me/push', authed, async (c) => {
+  const { token } = await c.req.json<{ token?: string | null }>().catch(() => ({}) as any);
+  if (token !== null && (typeof token !== 'string' || token.length > 4096)) return c.json({ error: 'That push token looks wrong.' }, 400);
+  await c.env.DB.prepare('UPDATE users SET push_token = ? WHERE address = ?').bind(token, c.get('address')).run();
+  return c.json({ ok: true, push: !!c.env.FCM_SERVICE_ACCOUNT });
 });
 
 app.get('/leaderboard', async (c) => {
   const slate = c.req.query('slate') ?? (await currentSlate(c.env.DB))?.id;
   const mode = c.req.query('mode') ?? 'replay';
-  // One entry per wallet: its best settled score on this slate.
+  // One entry per wallet: its best settled score on this slate, from either seat of a match.
   const rows = await c.env.DB.prepare(
-    `SELECT m.address, u.handle, MAX(m.you_score) AS score, COUNT(*) AS played
-       FROM matches m JOIN users u ON u.address = m.address
-      WHERE m.slate_id = ? AND m.mode = ? AND m.status = 'settled'
-      GROUP BY m.address ORDER BY score DESC LIMIT 50`,
+    `SELECT s.address, u.handle, MAX(s.score) AS score, COUNT(*) AS played FROM (
+        SELECT address, you_score AS score FROM matches WHERE slate_id = ? AND mode = ? AND status = 'settled'
+        UNION ALL
+        SELECT friend AS address, friend_score AS score FROM matches WHERE slate_id = ? AND mode = ? AND status = 'settled' AND friend IS NOT NULL
+      ) s JOIN users u ON u.address = s.address
+      GROUP BY s.address ORDER BY score DESC LIMIT 50`,
   )
-    .bind(slate, mode)
+    .bind(slate, mode, slate, mode)
     .all();
   return c.json({ slate, mode, entries: rows.results });
+});
+
+// The link people actually share. Messaging apps don't make dibs:// tappable, so this page does it.
+app.get('/j/:id', async (c) => {
+  const m = await loadMatch(c.env.DB, c.req.param('id'));
+  const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const host = m && isFriendMatch(m) ? ((await handles(c.env.DB, [m.address])).get(m.address) ?? 'A friend') : null;
+  const id = esc(c.req.param('id'));
+  const apk = c.env.APK_URL ? `<p><a class="alt" href="${esc(c.env.APK_URL)}">No Dibs yet? Get the Android app</a></p>` : '';
+  const body = !host
+    ? '<h1>Invite not found</h1><p>Ask your friend to send the link again.</p>'
+    : m.status !== 'waiting'
+      ? `<h1>Already taken</h1><p>${esc(host)}’s challenge already has an opponent.</p>`
+      : `<h1>${esc(host)} called dibs first</h1><p>Draft five Solana memecoins against them, then watch the real prices decide it.</p><p><a class="btn" href="dibs://join/${id}">Open in Dibs</a></p>${apk}`;
+  return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dibs challenge</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0D0F13;color:#F2F4F7;font:17px/1.5 system-ui,sans-serif;padding:24px;box-sizing:border-box}
+main{max-width:420px}h1{font-style:italic;font-weight:900;font-size:40px;line-height:1;text-transform:uppercase;margin:0 0 12px}p{color:#9AA3B2}
+.btn{display:block;text-align:center;background:#FFB040;color:#0D0F13;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin-top:24px}.alt{color:#FFB040}</style></head>
+<body><main>${body}</main></body></html>`);
 });
 
 // ---------- scheduled work ----------

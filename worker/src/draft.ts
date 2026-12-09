@@ -88,8 +88,9 @@ export function runBot(
   return bot;
 }
 
-export function validateYourPick(first: Side, cards: DraftCard[], youPicks: string[], botPicks: string[], address: string): string | null {
-  if (whoseTurn(first, youPicks.length, botPicks.length) !== 'you') return 'It is not your turn.';
+/** `side` is whose pick this is: 'you' (the host) or 'bot' (the bot or the invited friend). */
+export function validateYourPick(first: Side, cards: DraftCard[], youPicks: string[], botPicks: string[], address: string, side: Side = 'you'): string | null {
+  if (whoseTurn(first, youPicks.length, botPicks.length) !== side) return 'It is not your turn.';
   if (!cards.some((c) => c.address === address)) return 'That token is not on today’s slate.';
   if (youPicks.includes(address) || botPicks.includes(address)) return 'Someone already called dibs on that token.';
   return null;

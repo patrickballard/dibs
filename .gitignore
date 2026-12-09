@@ -19,3 +19,4 @@ app/.agents/
 app/skills-lock.json
 .DS_Store
 .expo/
+app/google-services.json

@@ -8,7 +8,9 @@
     "db:local": "wrangler d1 migrations apply dibs --local",
     "db:remote": "wrangler d1 migrations apply dibs --remote",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/*.test.ts"
+    "test": "node --experimental-strip-types --test src/*.test.ts",
+    "e2e:friends": "node scripts/e2e-friends.ts",
+    "friend-bot": "node scripts/friend-bot.ts"
   },
   "dependencies": {
     "@solana-program/memo": "^0.16.0",

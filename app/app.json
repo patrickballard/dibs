@@ -11,7 +11,8 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "package": "com.playdibs.app",
-      "predictiveBackGestureEnabled": true
+      "predictiveBackGestureEnabled": true,
+      "googleServicesFile": "./google-services.json"
     },
     "experiments": {
       "reactCompiler": true,
@@ -37,13 +38,42 @@
         {
           "android": {
             "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
+            "imageWidth": 160
           },
           "backgroundColor": "#0D0F13"
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#FFB040",
+          "defaultChannel": "matches"
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "fonts": [
+            "./assets/fonts/ArchivoExtraCondensed-BlackItalic.ttf"
+          ],
+          "widgets": [
+            {
+              "name": "Match",
+              "label": "Dibs match",
+              "description": "Your turn, your lock, or your latest result.",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
     ],
     "scheme": "dibs",
     "slug": "dibs",

@@ -8,9 +8,16 @@ import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 
 import { AppProviders } from '@/features/core/data-access/app-providers'
+import { usePushHandlers } from '@/features/dibs/push'
 import { C, fontAssets } from '@/features/dibs/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
+
+/** Lives inside the providers because it needs the query client. */
+function PushHandlers() {
+  usePushHandlers()
+  return null
+}
 
 export default function Layout() {
   const [loaded, error] = useFonts({
@@ -29,6 +36,7 @@ export default function Layout() {
   return (
     <AppProviders>
       <StatusBar style="light" />
+      <PushHandlers />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'fade' }} />
     </AppProviders>
   )
