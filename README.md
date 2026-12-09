@@ -41,6 +41,7 @@ The app shows "Price data by CoinGecko" and "On-chain data provided by GeckoTerm
 ## How Solana Mobile is used
 
 - **Mobile Wallet Adapter** (via `@wallet-ui/react-native-kit`) for connecting and signing. Tested with the Mobile Wallet Adapter Fake Wallet on an Android emulator.
+- **Verified app identity.** Dibs identifies itself to the wallet as `https://dibs-api.widgetworks.workers.dev`, which serves a Digital Asset Links file for the release signing key and the app icon, so wallets can show that the request really comes from Dibs.
 - **Sign in with Solana.** The server issues a single-use nonce, the wallet signs the SIWS message, and the server verifies the ed25519 signature before issuing a session.
 - **Signed lineup locks on devnet.** The server builds a memo transaction (`dibs:v1:<match>:<sha256 of both lineups>`) with its own devnet account as fee payer and signs it first. The player's wallet co-signs with `signTransactions`, and the app sends it to devnet. The server then checks offline that the message matches what it built byte for byte and that both signatures are valid, so a lineup can't be swapped after the fact.
 - **Home-screen widget and push notifications** (Android): the widget shows your most urgent match (your turn, your lock, or the latest result), and friend matches send "you're on the clock" and "full time" notifications.
