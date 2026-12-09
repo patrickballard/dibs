@@ -8,7 +8,7 @@ import {
   getTransactionDecoder,
   partiallySignTransaction,
 } from '@solana/kit';
-import { issueSession, readSession, verifySiws } from './auth.ts';
+import { issueSession, readSession, verifySiws, SIWS_DOMAIN } from './auth.ts';
 import { buildLockTx, verifyLockTx } from './solana.ts';
 
 const raw = (k: any, t: 'pkcs8' | 'spki') => k.export({ format: 'der', type: t }).subarray(-32);
@@ -18,7 +18,7 @@ function keypair() {
 }
 const BLOCKHASH = '4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM';
 
-function siwsMessage(addr: string, nonce: string, domain = 'dibs', expires = new Date(Date.now() + 60_000)) {
+function siwsMessage(addr: string, nonce: string, domain = SIWS_DOMAIN, expires = new Date(Date.now() + 60_000)) {
   return `${domain} wants you to sign in with your Solana account:\n${addr}\n\nSign in to Dibs.\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}\nExpiration Time: ${expires.toISOString()}`;
 }
 

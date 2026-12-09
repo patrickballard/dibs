@@ -4,7 +4,8 @@
 
 import { getAddressEncoder, address as toAddress } from '@solana/kit';
 
-export const SIWS_DOMAIN = 'dibs';
+/** The live API's host: the app's wallet identity and every sign-in message use it, so wallets can verify Dibs. */
+export const SIWS_DOMAIN = 'dibs-api.widgetworks.workers.dev';
 export const SESSION_TTL_SECONDS = 30 * 24 * 3600;
 export const NONCE_TTL_SECONDS = 10 * 60;
 

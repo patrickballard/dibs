@@ -1,3 +1,4 @@
+import { SIWS_DOMAIN } from '../src/auth.ts';
 // Test helper: plays the other seat of a friend challenge with a throwaway wallet, so one emulator can
 // test the whole flow. It is a script calling the API, not a feature of the app.
 //   node scripts/friend-bot.ts join <matchId>   accept someone's challenge, then draft and lock
@@ -25,7 +26,7 @@ async function call(path: string, body?: unknown, token?: string) {
 }
 const { nonce, statement } = await call('/auth/nonce');
 const t = new Date();
-const msg = `dibs wants you to sign in with your Solana account:\n${me.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${t.toISOString()}\nExpiration Time: ${new Date(+t + 60000).toISOString()}`;
+const msg = `${SIWS_DOMAIN} wants you to sign in with your Solana account:\n${me.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${t.toISOString()}\nExpiration Time: ${new Date(+t + 60000).toISOString()}`;
 const { token } = await call('/auth/verify', { address: me.address, signedMessage: Buffer.from(msg).toString('base64'), signature: sign(null, Buffer.from(msg), privateKey).toString('base64') });
 const api = (p: string, body?: unknown) => call(p, body, token);
 

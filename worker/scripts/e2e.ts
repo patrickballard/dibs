@@ -1,3 +1,4 @@
+import { SIWS_DOMAIN } from '../src/auth.ts';
 // End-to-end judge path against the local API with a throwaway test wallet.
 import { createKeyPairSignerFromBytes, getBase64Encoder, getTransactionDecoder, getBase64EncodedWireTransaction, partiallySignTransaction, createSolanaRpc, lamports, address } from '@solana/kit';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ console.log('sponsor', sponsor.address, 'devnet balance', Number(bal) / 1e9);
 
 const { nonce, statement } = await j('/auth/nonce');
 const now = new Date();
-const msg = `dibs wants you to sign in with your Solana account:\n${player.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${now.toISOString()}\nExpiration Time: ${new Date(+now + 60000).toISOString()}`;
+const msg = `${SIWS_DOMAIN} wants you to sign in with your Solana account:\n${player.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${now.toISOString()}\nExpiration Time: ${new Date(+now + 60000).toISOString()}`;
 const sig = sign(null, Buffer.from(msg), privateKey);
 const { token } = await j('/auth/verify', { method: 'POST', body: JSON.stringify({ address: player.address, signedMessage: Buffer.from(msg).toString('base64'), signature: sig.toString('base64') }) });
 console.log('signed in');

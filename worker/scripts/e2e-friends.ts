@@ -1,3 +1,4 @@
+import { SIWS_DOMAIN } from '../src/auth.ts';
 // Friend challenge end to end against the local API, with two throwaway test wallets (Ana hosts, Ben joins).
 // Checks seat rules as it goes: no peeking at others' matches, no double joins, no picking out of turn.
 import { createKeyPairSignerFromBytes, getBase64Encoder, getTransactionDecoder, getBase64EncodedWireTransaction, partiallySignTransaction, createSolanaRpc } from '@solana/kit';
@@ -21,7 +22,7 @@ async function wallet(name: string) {
   const signer = await createKeyPairSignerFromBytes(new Uint8Array(Buffer.concat([raw(privateKey, 'pkcs8'), raw(publicKey, 'spki')])));
   const { nonce, statement } = await call('/auth/nonce');
   const t = new Date();
-  const msg = `dibs wants you to sign in with your Solana account:\n${signer.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${t.toISOString()}\nExpiration Time: ${new Date(+t + 60000).toISOString()}`;
+  const msg = `${SIWS_DOMAIN} wants you to sign in with your Solana account:\n${signer.address}\n\n${statement}\n\nURI: dibs://\nVersion: 1\nChain ID: devnet\nNonce: ${nonce}\nIssued At: ${t.toISOString()}\nExpiration Time: ${new Date(+t + 60000).toISOString()}`;
   const { token } = await call('/auth/verify', { method: 'POST', body: JSON.stringify({ address: signer.address, signedMessage: Buffer.from(msg).toString('base64'), signature: sign(null, Buffer.from(msg), privateKey).toString('base64') }) });
   const headers = { authorization: `Bearer ${token}` };
   return {

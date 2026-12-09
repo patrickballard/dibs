@@ -33,15 +33,20 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     const s = getSession()
     if (s) headers.authorization = `Bearer ${s.token}`
   }
-  let res: Response
-  try {
-    res = await fetch(API_URL + path, {
-      method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-      headers,
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    })
-  } catch {
-    throw new ApiError('Can’t reach Dibs. Check your connection and try again.', 0)
+  let res: Response | undefined
+  // Android reuses keep-alive connections, and a POST sent on one the server already closed (say, while
+  // the wallet was open) fails without reaching the server. Retrying on a fresh connection fixes it.
+  for (let attempt = 0; !res; attempt++) {
+    try {
+      res = await fetch(API_URL + path, {
+        method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+        headers,
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      })
+    } catch {
+      if (attempt >= 2) throw new ApiError('Can’t reach Dibs. Check your connection and try again.', 0)
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
+    }
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 401 && opts.auth !== false) setSession(null)

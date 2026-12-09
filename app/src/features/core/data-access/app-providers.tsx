@@ -10,7 +10,8 @@ import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/c
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
-const identity: AppIdentity = { name: 'Dibs', uri: 'dibs://app' }
+// An https identity lets wallets verify Dibs: the API serves /.well-known/assetlinks.json for this app's signing key, and the icon.
+const identity: AppIdentity = { name: 'Dibs', uri: 'https://dibs-api.widgetworks.workers.dev', icon: 'icon.png' }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 

@@ -3,11 +3,12 @@
 import { Hono } from 'hono';
 import { ATTRIBUTION, CoinGecko } from './coingecko.ts';
 import { BOTS, lineupHash, runBot, validateYourPick, whoseTurn, type Side } from './draft.ts';
-import { issueSession, newNonce, readSession, verifySiws, NONCE_TTL_SECONDS } from './auth.ts';
+import { issueSession, newNonce, readSession, verifySiws, NONCE_TTL_SECONDS, SIWS_DOMAIN } from './auth.ts';
 import { decide, medianCloseAt, racePath, scorePick, type PickResult } from './scoring.ts';
 import { CANDIDATES, DISCOVERY_PAGES, FLOORS, SLATE_SIZE, cardFromInfo, fillHistory, parseCandidates, passesFloors, replayWindow, slateId, type Candidate, type Card } from './slate.ts';
 import { buildLockTx, explorerUrl, memoText, verifyLockTx } from './solana.ts';
 import { sendPush } from './push.ts';
+import { ICON_PNG } from './icon.ts';
 
 export interface Env {
   DB: D1Database;
@@ -34,7 +35,7 @@ app.get('/health', (c) => c.json({ ok: true, time: now() }));
 app.get('/auth/nonce', async (c) => {
   const nonce = newNonce();
   await c.env.DB.prepare('INSERT INTO nonces (nonce, created_at) VALUES (?, ?)').bind(nonce, now()).run();
-  return c.json({ nonce, domain: 'dibs', statement: 'Sign in to Dibs. This is free and does not move any funds.' });
+  return c.json({ nonce, domain: SIWS_DOMAIN, statement: 'Sign in to Dibs. This is free and does not move any funds.' });
 });
 
 app.post('/auth/verify', async (c) => {
@@ -570,6 +571,23 @@ const PRIVACY = `<!doctype html><html lang="en"><head><meta charset="utf-8"><met
 </body></html>`;
 
 app.get('/privacy', (c) => c.html(PRIVACY));
+
+// Wallets show this icon when Dibs asks to connect or sign.
+app.get('/icon.png', () => {
+  const bytes = Uint8Array.from(atob(ICON_PNG), (ch) => ch.charCodeAt(0));
+  return new Response(bytes, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
+});
+
+// Ties this domain to the Android app signed with the Dibs release key, so wallets can verify the app's identity.
+const RELEASE_CERT_SHA256 = 'BC:2A:03:C2:C6:47:5B:6C:34:FF:82:97:F7:20:3B:39:25:D8:E7:49:25:54:CF:EF:C1:13:BD:9B:7B:38:CD:47';
+app.get('/.well-known/assetlinks.json', (c) =>
+  c.json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
+      target: { namespace: 'android_app', package_name: 'com.playdibs.app', sha256_cert_fingerprints: [RELEASE_CERT_SHA256] },
+    },
+  ]),
+);
 
 app.get('/j/:id', async (c) => {
   const m = await loadMatch(c.env.DB, c.req.param('id'));
